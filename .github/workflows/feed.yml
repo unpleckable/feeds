@@ -31,8 +31,12 @@ jobs:
                   raise SystemExit(out["errors"])
               return out["data"]["repository"]
 
-          cat = gql('''{ repository(owner: "citizenfx", name: "rfc") {
-              discussionCategory(slug: "patch-notes") { id } } }''')["discussionCategory"]["id"]
+          cats = gql('''{ repository(owner: "citizenfx", name: "rfc") {
+              discussionCategories(first: 50) { nodes { id name slug } } } }''')["discussionCategories"]["nodes"]
+          match = [c for c in cats if c["name"].lower() == "patch notes" or c["slug"] == "patch-notes"]
+          if not match:
+              raise SystemExit("Patch Notes not found. Categories visible: " + str([(c["name"], c["slug"]) for c in cats]))
+          cat = match[0]["id"]
 
           posts = gql('''query($cat: ID!) { repository(owner: "citizenfx", name: "rfc") {
               discussions(first: 20, categoryId: $cat,
