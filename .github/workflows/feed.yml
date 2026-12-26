@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 jobs:
   feed:
@@ -41,7 +42,8 @@ jobs:
           posts = gql('''query($cat: ID!) { repository(owner: "citizenfx", name: "rfc") {
               discussions(first: 20, categoryId: $cat,
                           orderBy: {field: CREATED_AT, direction: DESC}) {
-                nodes { title url createdAt bodyHTML } } } }''', cat=cat)["discussions"]["nodes"]
+                nodes { title url createdAt bodyHTML upvoteCount
+                  comments(first: 100) { totalCount nodes { replies { totalCount } } } } } } }''', cat=cat)["discussions"]["nodes"]
 
           from email.utils import format_datetime
           from datetime import datetime
@@ -60,13 +62,22 @@ jobs:
               add(item, "link", p["url"])
               add(item, "guid", p["url"])
               add(item, "pubDate", format_datetime(datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00"))))
-              add(item, "description", p["bodyHTML"])
+              c = p["comments"]
+              total = c["totalCount"] + sum(n["replies"]["totalCount"] for n in c["nodes"])
+              stats = f'<p><b>Upvotes: {p["upvoteCount"]} | Comments: {total}</b></p>'
+              add(item, "description", stats + p["bodyHTML"])
 
           ET.ElementTree(rss).write("feed.xml", encoding="utf-8", xml_declaration=True)
           PY
       - name: Save if changed
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add feed.xml
-          git diff --cached --quiet || (git commit -m "Update feed" && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "Update feed"
+            git push
+            gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi
